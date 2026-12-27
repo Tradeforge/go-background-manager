@@ -65,6 +65,47 @@ func main() {
 
 ```
 
+## Review before CI
+
+After a maintainer activates both workflows, open a draft from a branch
+in this repository targeting `main` with the `draft-first` label already
+applied. Adding the label later cannot stop a run in progress. Forks
+and unenrolled PRs keep their usual checks. Each push cancels older PR
+runs separately in **CI** and **Tests**.
+
+Both workflows run **Review admission** on an enrolled draft. The Go
+jobs skip and GitHub may show raw expressions for their names. Allow
+two 15-minute review cycles plus review time for the bot to check the
+commit, base, ticket and feedback and mark the draft ready.
+
+Check the bot’s Ready event in the timeline and inspect both runs on
+the reviewed commit. In **CI**, **Lint** must pass before **Run Go test**
+starts. In **Tests**, **tests** runs independently with `make test` and
+the Codecov upload. A green draft run alone does not verify the code.
+A maintainer still merges the PR.
+
+If a later push fails admission, wait for the bot’s CI authorization
+comment on the current commit. Check its expiry, then choose **Re-run all
+jobs** in each affected workflow. Retrying failed jobs alone can reuse
+an earlier attempt’s admission and stop before checkout. Wait for fresh
+authorization if it expired. If `main` advanced, update the branch or push
+a new commit first. A retry keeps the original base. Wait for the new
+authorization and retry all jobs on the new runs.
+
+If the draft stays open, check findings, ticket context and conflicts.
+Ask a maintainer to verify both workflow pins after a clean review.
+Automatic Ready does not repeat after conversion back to draft.
+To use ordinary CI, remove the label while the PR is a draft and mark
+it ready manually.
+
+Run the verifier and workflow tests locally with Node.js 24 and npm.
+
+```sh
+cd .github/ci
+npm ci --ignore-scripts --no-audit --no-fund
+node --test ./*.test.mjs
+```
+
 ## License
 
 See the [LICENSE](LICENSE) file for details.
