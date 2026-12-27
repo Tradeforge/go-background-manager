@@ -177,24 +177,69 @@ test('uses the PR number and rejects partial API data and HTTP errors', async ()
   const request = async (url, options) => {
     assert.equal(url, 'https://api.github.com/graphql');
     const { query, variables } = JSON.parse(options.body);
-    assert.ok(query.includes('repository(owner:"Tradeforge", name:"go-background-manager")'));
+    assert.ok(
+      query.includes(
+        'repository(owner:"Tradeforge", name:"go-background-manager")',
+      ),
+    );
     assert.deepEqual(variables, { number: 7 });
     return Response.json(response);
   };
   assert.equal(await verify(event, 'fixture', request), 'defer');
+  for (const [errors, category] of [
+    [[{ type: 'FORBIDDEN', message: 'private' }], 'FORBIDDEN'],
+    [[{ extensions: { code: 'RATE_LIMITED' } }], 'RATE_LIMITED'],
+    [[{ type: 'private', message: 'partial' }], 'UNKNOWN'],
+    [{ message: 'malformed' }, 'UNKNOWN'],
+  ]) {
+    await assert.rejects(
+      verify(event, 'fixture', async () =>
+        Response.json({ ...response, errors }),
+      ),
+      { message: `GitHub review query failed (GraphQL ${category})` },
+    );
+  }
   await assert.rejects(
-    verify(event, 'fixture', async () =>
-      Response.json({ ...response, errors: [{ message: 'partial' }] }),
+    verify(
+      event,
+      'fixture',
+      async () =>
+        new Response('private', { status: 403, statusText: 'private' }),
     ),
-    /review/i,
+    { message: 'GitHub review query failed (HTTP 403)' },
   );
   await assert.rejects(
-    verify(event, 'fixture', async () =>
-      Response.json(response, { status: 403 }),
-    ),
-    /review/i,
+    verify(event, 'fixture', async () => new Response('private')),
+    { message: 'GitHub review query returned invalid JSON' },
   );
 });
+
+for (const [reason, change] of Object.entries({
+  'wrong base ID on a fork': (event) => {
+    event.head.repo = { id: 8, full_name: 'other/fork' };
+    event.base.repo = { ...repo, id: repo.id + 1 };
+  },
+  'wrong base name on another branch': (event) => {
+    event.base.ref = 'maintenance';
+    event.base.repo = { ...repo, full_name: 'Tradeforge/other' };
+  },
+  'invalid head ID': (event) => {
+    event.head.repo = { ...repo, id: String(repo.id) };
+  },
+})) {
+  test(
+    'rejects webhook before ordinary CI or API access: ' + reason,
+    async () => {
+      const { event } = fixture();
+      change(event);
+      const unexpected = () => assert.fail('unexpected API request');
+      await assert.rejects(
+        verify(event, '', unexpected),
+        /Review authorization unavailable/,
+      );
+    },
+  );
+}
 
 test('forks and other target branches do not query private review state', async () => {
   const { event } = fixture();
