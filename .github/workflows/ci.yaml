@@ -18,13 +18,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Install Go
-        uses: ./.github/actions/setup-go
+        uses: actions/setup-go@v5
         with:
-          cache: false # as of 2024-03-06, setup-go@v4 cache conflicts with golangci-lint-action@v3 cache https://github.com/golangci/golangci-lint-action/issues/135
+          go-version-file: go.mod
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v3
+        uses: golangci/golangci-lint-action@v6
         with:
-          version: v1.56.1
+          version: v1.62.0
           args: --timeout=3m
   test:
     name: Run Go test
@@ -34,16 +34,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Go test cache
-        uses: actions/cache@v3
-        with:
-          path: |
-            ~/.cache/go-build
-          key: go-test
-          restore-keys: |
-            go-test
       - name: Install Go
-        uses: ./.github/actions/setup-go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - name: Run Go tests with coverage
         run: |
           go generate ./...

@@ -30,7 +30,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := New(tt.args.ctx, tt.args.opts...)
 			assert.NotNil(t, m)
-			assert.Equal(t, 0, m.stat.RunningTasks)
+			assert.Equal(t, 0, m.Stat().RunningTasks)
 			assert.Nil(t, m.retrier)
 		})
 	}
@@ -74,6 +74,16 @@ func TestNewWithRetry(t *testing.T) {
 	}
 }
 
+func waitForRunningTask(t *testing.T, m *Manager, started <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-started:
+		assert.Equal(t, 1, m.Stat().RunningTasks)
+	case <-time.After(5 * time.Second):
+		t.Fatal("task did not start")
+	}
+}
+
 func TestRunWithRetry(t *testing.T) {
 	expectedAttempts := 5
 	ctx := context.Background()
@@ -110,12 +120,15 @@ func TestRunWithRetry(t *testing.T) {
 			assert.NotNil(t, m)
 			assert.NotNil(t, m.retrier)
 			nRuns := -1
+			started := make(chan struct{})
 			m.Run(func(ctx context.Context) error {
 				nRuns++
-				<-time.After(1 * time.Second)
+				if nRuns == 0 {
+					close(started)
+				}
 				return errors.New("test")
 			})
-			assert.Equal(t, 1, m.stat.RunningTasks)
+			waitForRunningTask(t, m, started)
 			err := m.Wait()
 			assert.Error(t, err)
 			assert.ErrorContains(t, err, "test")
@@ -146,7 +159,9 @@ func TestContextCancelled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := New(tt.args.ctx, tt.args.opts...)
 			assert.NotNil(t, m)
+			started := make(chan struct{})
 			m.Run(func(ctx context.Context) error {
+				close(started)
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
@@ -154,14 +169,12 @@ func TestContextCancelled(t *testing.T) {
 					return errors.New("timeout")
 				}
 			})
-			assert.Equal(t, 1, m.stat.RunningTasks)
-			go time.AfterFunc(1*time.Second, func() {
-				cancel()
-			})
+			waitForRunningTask(t, m, started)
+			cancel()
 			err := m.Wait()
 			assert.NotNil(t, err)
 			assert.ErrorContains(t, err, "context canceled")
-			assert.Equal(t, 0, m.stat.RunningTasks)
+			assert.Equal(t, 0, m.Stat().RunningTasks)
 		})
 	}
 }
@@ -186,7 +199,9 @@ func TestStop(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := New(tt.args.ctx, tt.args.opts...)
 			assert.NotNil(t, m)
+			started := make(chan struct{})
 			m.Run(func(ctx context.Context) error {
+				close(started)
 				select {
 				case <-ctx.Done():
 				case <-time.After(1 * time.Second):
@@ -194,10 +209,10 @@ func TestStop(t *testing.T) {
 				}
 				return nil
 			})
-			assert.Equal(t, 1, m.stat.RunningTasks)
+			waitForRunningTask(t, m, started)
 			m.Stop()
-			time.Sleep(1 * time.Second)
-			assert.Equal(t, 0, m.stat.RunningTasks)
+			assert.NoError(t, m.Wait())
+			assert.Equal(t, 0, m.Stat().RunningTasks)
 		})
 	}
 }
