@@ -96,7 +96,7 @@ test('defers enrolled drafts and keeps ordinary CI for unenrolled PRs and forks'
   event.head.repo = repo;
   event.labels = [];
   data.pullRequest.labels = connection();
-  assert.equal(admission(event, data, now), 'run');
+  assert.equal(admission(event, data, now), 'ordinary');
 });
 
 for (const [reason, change] of Object.entries({
@@ -271,7 +271,7 @@ test('ordinary CI preserves retries after a push, close or retarget for the same
   ]) {
     assert.equal(
       admission(event, { ...data, pullRequest: { ...pr, ...change } }, now),
-      'run',
+      'ordinary',
     );
   }
   for (const change of [{ number: 8 }, { headRepository: { databaseId: 8 } }]) {

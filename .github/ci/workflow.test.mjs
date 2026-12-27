@@ -160,12 +160,14 @@ for (const kind of ['unenrolled', 'fork', 'enrolled']) {
 for (const [index, job] of [lint, go, tests].entries()) {
   test(
     required[index] +
-      ' must stop before checkout on denied, missing or inherited evidence',
+      ' allows ordinary retries but requires current authorization for enrolled PRs',
     () => {
       const [guard, checkout] = job.steps;
       assert.match(checkout.uses, /^actions\/checkout@/);
       assert.match(guard.run, /exit 1/);
       const c = context();
+      assert.equal(evaluate(guard.if, c), 'false');
+      c.needs.review.outputs = { decision: 'ordinary', attempt: '1' };
       assert.equal(evaluate(guard.if, c), 'false');
       for (const result of ['failure', 'skipped', 'cancelled']) {
         c.needs.review.result = result;
@@ -175,6 +177,8 @@ for (const [index, job] of [lint, go, tests].entries()) {
       for (const outputs of [
         {},
         { decision: 'run', attempt: '1' },
+        { decision: 'run' },
+        { decision: 'unknown', attempt: '2' },
         { decision: 'defer', attempt: '2' },
       ]) {
         c.needs.review.outputs = outputs;
@@ -242,7 +246,7 @@ test('the verifier step exports its actual decision and run attempt', () => {
   const step = review.steps.find((s) => s.id === 'verify');
   const output = join(mkdtempSync(join(tmpdir(), 'go-ci-')), 'output');
   try {
-    for (const decision of ['run', 'defer']) {
+    for (const decision of ['run', 'defer', 'ordinary']) {
       const result = spawnSync(
         'bash',
         ['-e', '-c', 'node() { echo "$DECISION"; }\n' + step.run],

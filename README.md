@@ -84,7 +84,8 @@ starts. In **Tests**, **tests** runs independently with `make test` and
 the Codecov upload. A green draft run alone does not verify the code.
 A maintainer still merges the PR.
 
-If a later push fails admission, wait for the bot’s CI authorization
+Ordinary PRs can use **Re-run failed jobs**. For enrolled PRs, if a later
+push fails admission, wait for the bot’s CI authorization
 comment on the current commit. Check its expiry, then choose **Re-run all
 jobs** in each affected workflow. Retrying failed jobs alone can reuse
 an earlier attempt’s admission and stop before checkout. Wait for fresh

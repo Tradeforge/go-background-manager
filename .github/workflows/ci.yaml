@@ -64,8 +64,9 @@ jobs:
           github.event_name == 'pull_request' &&
           github.event.pull_request.base.ref == 'main' &&
           github.event.pull_request.head.repo.id == github.event.repository.id &&
-          (needs.review.result != 'success' || needs.review.outputs.decision != 'run' ||
-           needs.review.outputs.attempt != github.run_attempt)
+          (needs.review.result != 'success' ||
+           (needs.review.outputs.decision != 'ordinary' &&
+            (needs.review.outputs.decision != 'run' || needs.review.outputs.attempt != github.run_attempt)))
         run: |
           echo "::error::This attempt lacks review authorization. If main advanced, update the branch first. Wait for authorization on the current commit and select Re-run all jobs on its latest run."
           exit 1
