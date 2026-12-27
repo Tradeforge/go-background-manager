@@ -19,6 +19,14 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go version
+      - name: Install golangci-lint
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=golangci-lint-1.62.0-linux-amd64
+          curl -fsSL --retry 2 -o "$archive.tar.gz" "https://github.com/golangci/golangci-lint/releases/download/v1.62.0/$archive.tar.gz"
+          echo "53695531eeb824b6883c703335cef6f07882f8ba6fedc00ed43853ea07fa1fbd  $archive.tar.gz" | sha256sum --check
+          tar -xzf "$archive.tar.gz" "$archive/golangci-lint"
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
       - run: make test
       - name: Upload coverage reports to Codecov
         if: success()
