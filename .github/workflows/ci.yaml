@@ -2,21 +2,99 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches:
       - main
   release:
     types: [ published ]
 
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('go-ci-pr-{0}', github.event.pull_request.number) || format('go-ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  review:
+    name: Review admission
+    if: &same-repo-pr >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      decision: ${{ steps.verify.outputs.decision }}
+      attempt: ${{ steps.verify.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: &base-verifier
+          path: trusted-base
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/ci/review.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: verify
+        working-directory: trusted-base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          decision=$(node .github/ci/review.mjs)
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   lint:
-    name: Lint
+    name: >-
+      ${{ github.event.pull_request.draft && needs.review.result == 'success' &&
+          needs.review.outputs.decision == 'defer' && 'Deferred lint' || 'Lint' }}
+    needs: review
+    if: >-
+      !cancelled() &&
+      !(github.event.pull_request.draft && needs.review.result == 'success' &&
+        needs.review.outputs.decision == 'defer')
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
+      issues: read
     steps:
+      - &require-review
+        name: Require current review admission
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.id == github.event.repository.id &&
+          (needs.review.result != 'success' || needs.review.outputs.decision != 'run' ||
+           !needs.review.outputs.attempt)
+        run: |
+          echo "::error::This run lacks review authorization. Wait for authorization and select Re-run all jobs."
+          exit 1
+      - &trusted-base
+        name: Load trusted base verifier
+        if: *same-repo-pr
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: *base-verifier
+      - &live-review
+        name: Recheck live enrollment and authorization
+        if: *same-repo-pr
+        working-directory: trusted-base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          decision=$(node .github/ci/review.mjs)
+          test "$decision" = run
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test review admission and workflow conditions
+        working-directory: .github/ci
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test ./*.test.mjs
       - name: Install Go
         uses: actions/setup-go@v5
         with:
@@ -27,13 +105,25 @@ jobs:
           version: v1.62.0
           args: --timeout=3m
   test:
-    name: Run Go test
+    name: >-
+      ${{ github.event.pull_request.draft && needs.review.result == 'success' &&
+          needs.review.outputs.decision == 'defer' && 'Deferred Go tests' || 'Run Go test' }}
+    needs: [review, lint]
+    if: >-
+      !cancelled() && (github.event_name != 'pull_request' || needs.lint.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
+      issues: read
     steps:
+      - *require-review
+      - *trusted-base
+      - *live-review
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Go
         uses: actions/setup-go@v5
         with:

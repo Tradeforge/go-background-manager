@@ -1,20 +1,91 @@
----
 name: Tests
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches:
       - main
-  pull_request:
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('go-tests-pr-{0}', github.event.pull_request.number) || format('go-tests-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  review:
+    name: Review admission
+    if: &same-repo-pr >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      decision: ${{ steps.verify.outputs.decision }}
+      attempt: ${{ steps.verify.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: &base-verifier
+          path: trusted-base
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/ci/review.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - id: verify
+        working-directory: trusted-base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          decision=$(node .github/ci/review.mjs)
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   tests:
+    name: >-
+      ${{ github.event.pull_request.draft && needs.review.result == 'success' &&
+          needs.review.outputs.decision == 'defer' && 'Deferred coverage' || 'tests' }}
+    needs: review
+    if: >-
+      !cancelled() &&
+      !(github.event.pull_request.draft && needs.review.result == 'success' &&
+        needs.review.outputs.decision == 'defer')
     runs-on: ubuntu-22.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
     steps:
+      - name: Require current review admission
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.id == github.event.repository.id &&
+          (needs.review.result != 'success' || needs.review.outputs.decision != 'run' ||
+           !needs.review.outputs.attempt)
+        run: |
+          echo "::error::This run lacks review authorization. Wait for authorization and select Re-run all jobs."
+          exit 1
+      - name: Load trusted base verifier
+        if: *same-repo-pr
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: *base-verifier
+      - name: Recheck live enrollment and authorization
+        if: *same-repo-pr
+        working-directory: trusted-base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          decision=$(node .github/ci/review.mjs)
+          test "$decision" = run
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

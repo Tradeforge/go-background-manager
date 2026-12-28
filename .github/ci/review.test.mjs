@@ -97,6 +97,10 @@ test('defers enrolled drafts and keeps ordinary CI for unenrolled PRs and forks'
   event.labels = [];
   data.pullRequest.labels = connection();
   assert.equal(admission(event, data, now), 'run');
+  data.pullRequest.labels = connection(label);
+  assert.equal(admission(event, data, now), 'defer');
+  event.draft = data.pullRequest.isDraft = false;
+  assert.throws(() => admission(event, data, now), /review/i);
 });
 
 for (const [reason, change] of Object.entries({
@@ -166,7 +170,8 @@ for (const [reason, change] of Object.entries({
 }
 test('rejects expired or future evidence', () => {
   const { event, data } = fixture();
-  for (const time of [now - 1, now + 3600000])
+  assert.equal(admission(event, data, now + 3599999), 'run');
+  for (const time of [now + 3600000, now - 1])
     assert.throws(() => admission(event, data, time), /review/i);
 });
 
