@@ -83,7 +83,7 @@ export function admission(event, data, now = Date.now()) {
     transition?.__typename === 'ReadyForReviewEvent' &&
     publisher(transition.actor);
   if (!event.labels.some(enrolled) && !labels.some(enrolled) && !automatic)
-    return 'ordinary';
+    return 'run';
   requireReview(
     labels.some(enrolled) &&
       pr.state === 'OPEN' &&

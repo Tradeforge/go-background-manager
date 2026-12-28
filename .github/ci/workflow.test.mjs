@@ -162,12 +162,36 @@ for (const [index, job] of [lint, go, tests].entries()) {
     required[index] +
       ' allows ordinary retries but requires current authorization for enrolled PRs',
     () => {
-      const [guard, checkout] = job.steps;
+      const [guard, base, retry, checkout] = job.steps;
       assert.match(checkout.uses, /^actions\/checkout@/);
+      assert.equal(checkout.with['persist-credentials'], false);
       assert.match(guard.run, /exit 1/);
       const c = context();
       assert.equal(evaluate(guard.if, c), 'false');
-      c.needs.review.outputs = { decision: 'ordinary', attempt: '1' };
+      assert.deepEqual(job.permissions, review.permissions);
+      assert.equal(base.uses, review.steps[0].uses);
+      assert.deepEqual(base.with, review.steps[0].with);
+      assert.deepEqual(retry.env, review.steps[1].env);
+      assert.equal(evaluate(base.if, c), 'false');
+      assert.equal(evaluate(retry.if, c), 'false');
+      c.needs.review.outputs.attempt = '1';
+      assert.equal(evaluate(base.if, c), 'true');
+      assert.equal(evaluate(retry.if, c), 'true');
+      for (const [result, allowed] of [
+        ['run', true],
+        ['defer', false],
+        ['unknown', false],
+        ['', false],
+        ['error', false],
+      ]) {
+        const script =
+          'node() { [[ "$*" == ".github/ci/review.mjs" ]] || return 2; if [[ "$RESULT" == error ]]; then echo run; return 1; fi; echo "$RESULT"; }\n' +
+          retry.run;
+        const status = spawnSync('bash', ['-e', '-c', script], {
+          env: { RESULT: result },
+        }).status;
+        assert.equal(status === 0, allowed, 'fresh decision: ' + result);
+      }
       assert.equal(evaluate(guard.if, c), 'false');
       for (const result of ['failure', 'skipped', 'cancelled']) {
         c.needs.review.result = result;
@@ -176,7 +200,7 @@ for (const [index, job] of [lint, go, tests].entries()) {
       c.needs.review.result = 'success';
       for (const outputs of [
         {},
-        { decision: 'run', attempt: '1' },
+        { decision: 'defer', attempt: '1' },
         { decision: 'run' },
         { decision: 'unknown', attempt: '2' },
         { decision: 'defer', attempt: '2' },
@@ -200,7 +224,8 @@ test('forks, other branches, main and releases keep ordinary checks', () => {
     assert.deepEqual(names(c), required);
     for (const job of [lint, go, tests]) {
       assert.equal(evaluate(job.if, c), 'true');
-      assert.equal(evaluate(job.steps[0].if, c), 'false');
+      for (const step of job.steps.slice(0, 3))
+        assert.equal(evaluate(step.if, c), 'false');
     }
   }
 });
@@ -246,7 +271,7 @@ test('the verifier step exports its actual decision and run attempt', () => {
   const step = review.steps.find((s) => s.id === 'verify');
   const output = join(mkdtempSync(join(tmpdir(), 'go-ci-')), 'output');
   try {
-    for (const decision of ['run', 'defer', 'ordinary']) {
+    for (const decision of ['run', 'defer']) {
       const result = spawnSync(
         'bash',
         ['-e', '-c', 'node() { echo "$DECISION"; }\n' + step.run],
