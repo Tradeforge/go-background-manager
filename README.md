@@ -67,9 +67,14 @@ func main() {
 
 ## Review before CI
 
-After a maintainer activates both workflows, open a draft from a branch
-in this repository targeting `main` with the `draft-first` label already
-applied. Adding the label later cannot stop a run in progress. Forks
+After pushing your branch to this repository, open a draft with the
+`draft-first` label. Enter the title and description when prompted.
+
+```sh
+gh pr create --draft --label draft-first --base main
+```
+
+Adding the label later cannot stop a run in progress. Forks
 and unenrolled PRs keep their usual checks. Each push cancels older PR
 runs separately in **CI** and **Tests**.
 
@@ -78,8 +83,10 @@ jobs skip and GitHub may show raw expressions for their names. Allow
 two 15-minute review cycles plus review time for the bot to check the
 commit, base, ticket and feedback and mark the draft ready.
 
-Check the bot’s Ready event in the timeline and inspect both runs on
-the reviewed commit. In **CI**, **Lint** must pass before **Run Go test**
+Find the Ready event from `tradeforge-reviewer[bot]` in the PR timeline.
+In GitHub Actions, confirm that the bot triggered both **CI** and **Tests**
+after that event and that each run’s commit SHA matches the review.
+In **CI**, **Lint** must pass before **Run Go test**
 starts. In **Tests**, **tests** runs independently with `make test` and
 the Codecov upload. A green draft run alone does not verify the code.
 A maintainer still merges the PR.
