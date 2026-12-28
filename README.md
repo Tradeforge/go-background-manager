@@ -84,8 +84,9 @@ starts. In **Tests**, **tests** runs independently with `make test` and
 the Codecov upload. A green draft run alone does not verify the code.
 A maintainer still merges the PR.
 
-**Re-run failed jobs** rechecks enrollment and authorization before
-running PR code. If a later push fails admission, wait for the bot’s CI authorization
+Each job rechecks enrollment and authorization before checking out PR
+code, including on **Re-run failed jobs**. If authorization expires while
+a job is queued, it stops before checkout. Wait for the bot’s CI authorization
 comment on the current commit. Check its expiry, then choose **Re-run all
 jobs** in each affected workflow. Wait for fresh
 authorization if it expired. If `main` advanced, update the branch or push

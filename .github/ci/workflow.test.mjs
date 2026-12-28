@@ -162,7 +162,7 @@ for (const [index, job] of [lint, go, tests].entries()) {
     required[index] +
       ' allows ordinary retries but requires current authorization for enrolled PRs',
     () => {
-      const [guard, base, retry, checkout] = job.steps;
+      const [guard, base, recheck, checkout] = job.steps;
       assert.match(checkout.uses, /^actions\/checkout@/);
       assert.equal(checkout.with['persist-credentials'], false);
       assert.match(guard.run, /exit 1/);
@@ -171,12 +171,18 @@ for (const [index, job] of [lint, go, tests].entries()) {
       assert.deepEqual(job.permissions, review.permissions);
       assert.equal(base.uses, review.steps[0].uses);
       assert.deepEqual(base.with, review.steps[0].with);
-      assert.deepEqual(retry.env, review.steps[1].env);
-      assert.equal(evaluate(base.if, c), 'false');
-      assert.equal(evaluate(retry.if, c), 'false');
-      c.needs.review.outputs.attempt = '1';
-      assert.equal(evaluate(base.if, c), 'true');
-      assert.equal(evaluate(retry.if, c), 'true');
+      assert.deepEqual(recheck.env, review.steps[1].env);
+      assert.equal(
+        evaluate(base.if, c),
+        'true',
+        'load the trusted base even on the first attempt',
+      );
+      assert.equal(
+        evaluate(recheck.if, c),
+        'true',
+        'authorization may expire in the queue',
+      );
+
       for (const [result, allowed] of [
         ['run', true],
         ['defer', false],
@@ -186,12 +192,15 @@ for (const [index, job] of [lint, go, tests].entries()) {
       ]) {
         const script =
           'node() { [[ "$*" == ".github/ci/review.mjs" ]] || return 2; if [[ "$RESULT" == error ]]; then echo run; return 1; fi; echo "$RESULT"; }\n' +
-          retry.run;
+          recheck.run;
         const status = spawnSync('bash', ['-e', '-c', script], {
           env: { RESULT: result },
         }).status;
         assert.equal(status === 0, allowed, 'fresh decision: ' + result);
       }
+      c.needs.review.outputs.attempt = '1';
+      assert.equal(evaluate(base.if, c), 'true');
+      assert.equal(evaluate(recheck.if, c), 'true');
       assert.equal(evaluate(guard.if, c), 'false');
       for (const result of ['failure', 'skipped', 'cancelled']) {
         c.needs.review.result = result;

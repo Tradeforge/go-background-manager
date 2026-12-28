@@ -14,7 +14,7 @@ concurrency:
 jobs:
   review:
     name: Review admission
-    if: >-
+    if: &same-repo-pr >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.id == github.event.repository.id
@@ -58,7 +58,6 @@ jobs:
       pull-requests: read
       issues: read
     steps:
-      # A partial retry can inherit a successful review from an earlier attempt.
       - name: Require current review admission
         if: >-
           github.event_name == 'pull_request' &&
@@ -69,16 +68,12 @@ jobs:
         run: |
           echo "::error::This run lacks review authorization. Wait for authorization and select Re-run all jobs."
           exit 1
-      - name: Load trusted verifier for partial retry
-        if: &partial-retry >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.base.ref == 'main' &&
-          github.event.pull_request.head.repo.id == github.event.repository.id &&
-          needs.review.outputs.attempt != github.run_attempt
+      - name: Load trusted base verifier
+        if: *same-repo-pr
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: *base-verifier
       - name: Recheck live enrollment and authorization
-        if: *partial-retry
+        if: *same-repo-pr
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
