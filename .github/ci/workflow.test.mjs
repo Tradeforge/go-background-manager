@@ -69,6 +69,8 @@ test('loads only the base verifier before handling PR code', () => {
     issues: 'read',
   });
   const [checkout, check] = review.steps;
+  assert.equal(checkout.with.path, 'trusted-base');
+  assert.equal(check['working-directory'], checkout.with.path);
   assert.equal(evaluate(checkout.with.ref, context()), 'base');
   assert.equal(checkout.with['persist-credentials'], false);
   assert.equal(checkout.with['sparse-checkout'], '.github/ci/review.mjs');
@@ -171,6 +173,10 @@ for (const [index, job] of [lint, go, tests].entries()) {
       assert.deepEqual(job.permissions, review.permissions);
       assert.equal(base.uses, review.steps[0].uses);
       assert.deepEqual(base.with, review.steps[0].with);
+      assert.notEqual(base.with.path, checkout.with.path);
+      assert.equal(recheck['working-directory'], base.with.path);
+      assert.equal(checkout.with.path, undefined);
+      assert.equal(checkout.with['sparse-checkout'], undefined);
       assert.deepEqual(recheck.env, review.steps[1].env);
       assert.equal(
         evaluate(base.if, c),

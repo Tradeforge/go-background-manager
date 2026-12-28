@@ -32,11 +32,13 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: &base-verifier
+          path: trusted-base
           ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: .github/ci/review.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - id: verify
+        working-directory: trusted-base
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -78,6 +80,7 @@ jobs:
       - &live-review
         name: Recheck live enrollment and authorization
         if: *same-repo-pr
+        working-directory: trusted-base
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
